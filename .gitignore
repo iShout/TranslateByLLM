@@ -1,0 +1,12 @@
+node_modules/
+.wxt/
+.output/
+.pnpm-store/
+dist/
+coverage/
+playwright-report/
+test-results/
+.env
+.env.*
+!.env.example
+.DS_Store

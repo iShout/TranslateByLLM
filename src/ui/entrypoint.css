@@ -1,0 +1,184 @@
+:root {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #243044;
+  background: #fff;
+}
+
+body {
+  margin: 0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+h1 {
+  margin: 0 0 20px;
+  font-size: 24px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.popup-page {
+  width: 340px;
+  padding: 20px;
+}
+
+.popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.popup-header h1 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.options-page {
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 32px 24px;
+}
+
+fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.field > label:not(.checkbox-label) {
+  font-weight: 600;
+}
+
+input:not([type="checkbox"]),
+select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #c7ced7;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.checkbox-label input {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+}
+
+button {
+  border: 1px solid #c7ced7;
+  border-radius: 6px;
+  padding: 9px 14px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+button.primary {
+  border-color: #2159cc;
+  background: #2159cc;
+  color: #fff;
+}
+
+button:hover:not(:disabled) {
+  filter: brightness(.94);
+}
+
+button:disabled,
+fieldset:disabled input,
+fieldset:disabled select {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
+button.text-button {
+  padding: 4px 0;
+  border: 0;
+  color: #2159cc;
+}
+
+:focus-visible {
+  outline: 2px solid #2159cc;
+  outline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.popup-actions > button {
+  flex: 1;
+}
+
+.hint {
+  margin: 0;
+  color: #5c6675;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.model-summary {
+  margin-bottom: 16px;
+}
+
+.translation-status {
+  margin-top: 16px;
+}
+
+.status-label {
+  margin: 0 0 6px;
+  font-weight: 500;
+}
+
+progress {
+  display: block;
+  width: 100%;
+  margin: 10px 0 6px;
+  height: 8px;
+  accent-color: #2159cc;
+}
+
+.feedback {
+  margin: 16px 0 0;
+  padding: 9px 10px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.feedback.error {
+  color: #a4262c;
+  background: #fff1f1;
+}
+
+.feedback.success {
+  color: #166534;
+  background: #effaf1;
+}

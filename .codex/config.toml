@@ -1,0 +1,4 @@
+[agents]
+enabled = true
+# 1 位主智能体之外，同时最多运行 3 位专业智能体。
+max_concurrent_threads_per_session = 3
