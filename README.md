@@ -1,22 +1,34 @@
 # AI 网页翻译
 
-在 Chrome 里打开外文网页，点击「翻译网页」，就能在原来的位置阅读译文。扩展会优先翻译屏幕上可见的内容，其余段落陆续更新，长文章也可以边翻边读。
+用自己选择的 AI 模型在 Chrome 里翻译网页。读英文技术文档时，可以直接看中文讲解，保留代码和链接，随时切回原文。
 
-**[获取 Chrome 安装包](AI-Page-Translator-Chrome.zip)** · 使用自己的模型 API Key，或连接本机运行的 Ollama。
+**[获取 Chrome 安装包](AI-Page-Translator-Chrome.zip)** · [安装指南](#安装到-chrome) · [首次设置](#首次设置)
 
-## 翻译效果
+## 和 Google 翻译相比，读技术文档有什么不同？
 
-假设你正在阅读一篇英文技术文档，其中一句话带有加粗的链接。
+在 LangChain 的 [Agents 文档](https://docs.langchain.com/oss/javascript/langchain/agents)里，`Agent = Model + Harness` 被 Google 翻译成了「代理 = 模型 + 线束」。只看这句中文，很难想到「线束」指的是围绕模型运行的提示词、工具和中间件。
 
-| 翻译前 | 翻译后 |
-| --- | --- |
-| To manage state, use [**React Hooks**](https://react.dev/reference/react/hooks) in your application. | 在应用程序中，使用 [**React Hooks**](https://react.dev/reference/react/hooks) 管理状态。 |
+这款扩展把页面标题、相邻段落和待翻译的句子一起交给模型，让它结合上下文判断哪些词需要翻译、哪些名称应该保留。用同一页文档对照，可以看到三处差别。
 
-译文调整了语序，**React Hooks** 仍然加粗，链接也可以点击。上表用于对比，实际网页会用译文替换原文，具体措辞取决于所选模型。
+| 原文位置 | 英文原文 | Google 翻译 | 本插件 · DeepSeek |
+| --- | --- | --- | --- |
+| 文章标题 | Agents | 代理人 | **智能体** |
+| 蓝色提示框 | Agent = Model + Harness | 代理 = 模型 + 线束 | **Agent = 模型 + Harness** |
+| 代码示例的服务商标签 | Anthropic | 人类学 | **Anthropic** |
 
-- **读技术文档**时，扩展会跳过代码块和行内代码，尽量保留正文中的链接、格式和交互。
-- **浏览评论区**时，在同一页面向下滚动，新加载的评论也会自动翻译。
-- **想核对原文**时，点击「恢复原文」即可还原已翻译的内容，无需刷新页面。
+### 同一页面的翻译效果
+
+| 英文原文 | Google 翻译 | AI 网页翻译 · `deepseek-chat` |
+| --- | --- | --- |
+| [![英文原文，标题为 Agents](docs/images/langchain-original.webp)](docs/images/langchain-original.webp) | [![Google 翻译，标题为代理人，蓝色提示框中 Harness 译为线束](docs/images/langchain-google.webp)](docs/images/langchain-google.webp) | [![插件译文，标题为智能体，保留 Harness 和 Anthropic，已翻译 293 个区块](docs/images/langchain-ai.webp)](docs/images/langchain-ai.webp) |
+
+点击截图可查看原图。以上是同一页文档的一次翻译结果，具体措辞会随模型和上下文变化。
+
+**参数名和说明能对得上。** 看代码块下方的第一句，Google 译文里出现了三个 `<name>`，实际参数名挤到了后面。插件把行内代码和前后的文字放在同一句里处理，读者可以直接看出该用哪些参数。
+
+> 在此基础上，你可以直接通过 `model=`、`tools=` 和 `system_prompt=` 参数进行基础配置。
+
+**你可以决定把网页发给哪个模型。** 使用自己的 API Key 接入 DeepSeek、OpenAI 等服务，或选择本机运行的 Ollama。扩展优先翻译屏幕上可见的内容，同一页面后续加载的段落也会自动翻译。
 
 ## 安装到 Chrome
 
@@ -78,14 +90,16 @@ API Key 保存在当前浏览器的本地扩展存储中，**未加密，关闭�
 
 ```mermaid
 flowchart LR
-    UI["弹窗与设置页"] <--> BG["后台 Service Worker"]
-    BG <-->|原文与译文| PAGE["页面脚本 Content Script"]
-    PAGE <-->|提取与回填| WEB["当前网页"]
-    BG <--> AI["AI 翻译引擎"]
-    AI <--> MODELS["云端模型或本机 Ollama"]
-    BG <--> SETTINGS["本地配置与密钥"]
-    BG -.-> CACHE["翻译缓存（规划中）"]
+    UI[Popup / Options] --> BG[Background Service Worker]
+    BG <-->|页面命令 / 翻译批次| PAGE[Content Script]
+    PAGE <-->|DOM 提取与回填| WEB[网页]
+    BG --> AI[AI 翻译引擎]
+    BG --> SETTINGS[配置与密钥]
+    BG --> CACHE[翻译缓存]
+    AI --> MODELS[DeepAgent + 用户配置的 AI 服务]
 ```
+
+图中的翻译缓存目前只定义了接口，尚未启用。
 
 1. **提取原文**。点击「翻译网页」后，后台启动页面脚本。脚本按段落提取文字，记录链接、加粗等元素的位置，优先提交屏幕上可见的内容。
 2. **调用模型**。后台管理模型配置和 API Key。翻译引擎使用 LangChain 和 DeepAgent，将文字和上下文分批发送给所选模型。页面脚本无需接触密钥。
