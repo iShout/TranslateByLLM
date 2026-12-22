@@ -1,92 +1,94 @@
 # AI 网页翻译
 
-基于 AI 的 Chrome 网页翻译扩展。项目采用 BYOK 模式，以完整语义区块为翻译单位，并将译文安全回填到原网页。
+在 Chrome 里打开外文网页，点击「翻译网页」，就能在原来的位置阅读译文。扩展会优先翻译屏幕上可见的内容，其余段落陆续更新，长文章也可以边翻边读。
 
-当前已具备核心翻译链路及网页体验优化。支持可让步的 DOM 语义扫描、双向占位符协议、长文本拆分与重组、基于 DeepAgent 的结构化 AI 翻译、动态内容增量翻译、渐进式回填、原文恢复、取消和轻量设置界面。模型配置和 API Key 保存在当前浏览器的本地扩展存储中。
+**[获取 Chrome 安装包](AI-Page-Translator-Chrome.zip)** · 使用自己的模型 API Key，或连接本机运行的 Ollama。
 
-## 开发
+## 翻译效果
 
-需要 Node.js 22.13+ 和 npm。
+假设你正在阅读一篇英文技术文档，其中一句话带有加粗的链接。
 
-```sh
-npm install
-npm run dev
-```
-
-| 命令 | 用途 |
+| 翻译前 | 翻译后 |
 | --- | --- |
-| `npm run dev` | 启动 WXT 开发模式 |
-| `npm run typecheck` | 生成 WXT 类型声明并执行 TypeScript 类型检查 |
-| `npm test` | 执行 Vitest 协议、DOM、模型与集成测试 |
-| `npm run test:chrome` | 重新构建，在独立 Chrome 配置中执行端到端回归测试 |
-| `npm run build` | 生成 Chrome Manifest V3 扩展，输出至 `.output/chrome-mv3/` |
-| `npm run zip` | 打包扩展 |
+| To manage state, use [**React Hooks**](https://react.dev/reference/react/hooks) in your application. | 在应用程序中，使用 [**React Hooks**](https://react.dev/reference/react/hooks) 管理状态。 |
 
-在 Chrome 的扩展程序管理页面开启开发者模式。开发时运行 `npm run dev` 并手动加载 `.output/chrome-mv3-dev/`，保持开发服务运行以使用热更新。正式构建后加载 `.output/chrome-mv3/`。
+译文调整了语序，**React Hooks** 仍然加粗，链接也可以点击。上表用于对比，实际网页会用译文替换原文，具体措辞取决于所选模型。
 
-## 使用
+- **读技术文档**时，扩展会跳过代码块和行内代码，尽量保留正文中的链接、格式和交互。
+- **浏览评论区**时，在同一页面向下滚动，新加载的评论也会自动翻译。
+- **想核对原文**时，点击「恢复原文」即可还原已翻译的内容，无需刷新页面。
 
-1. 在扩展设置中选择服务商，填写模型名称、Base URL 和 API Key，测试连接并保存。模型下拉建议可手动修改。
-2. 在目标网页点击 Chrome 工具栏的扩展图标，再点击「翻译网页」。插件会优先翻译可见区块，并显示翻译进度。
-3. 当前网页翻译完成后，同一页面后续新增或更新的内容将继续自动翻译。点击「停止自动翻译」保留已译文，或点击「恢复原文」还原已翻译区块。
+## 安装到 Chrome
 
-目前支持 OpenAI、DeepSeek、通义千问、Kimi、Ollama 和自定义 OpenAI 兼容接口的配置，所选模型需支持结构化返回或工具调用。待翻译文本会发送给用户配置的模型服务，远程 Base URL 须使用 HTTPS，本机回环地址允许 HTTP。API Key 按服务商和 Base URL 独立保存在 `chrome.storage.local`，关闭浏览器后仍保留，可在设置中手动清除或更新。密钥在本地未加密，仅扩展可信环境可通过存储接口访问。同一文档的动态内容自动翻译；当网页地址变更时取消旧任务，可重新启动网页翻译。双语显示和持久译文缓存属于后续阶段。
+1. 下载 [AI-Page-Translator-Chrome.zip](AI-Page-Translator-Chrome.zip)。如果打开的是 GitHub 文件页，点击右上角的下载图标。**已经下载了整个项目？** 解压项目后，在根目录找到同名安装包即可。
+2. 将安装包解压到一个打算长期保留的文件夹。打开该文件夹，确认能直接看到 `manifest.json`。
+3. 在 Chrome 地址栏输入 `chrome://extensions/`，按回车，打开右上角的「开发者模式」。
+4. 点击「加载已解压的扩展程序」，选择第 2 步中包含 `manifest.json` 的文件夹。
+5. 点击 Chrome 工具栏的拼图图标，将「AI 网页翻译」固定到工具栏。
 
-浏览器回归测试使用临时 Chrome 配置和本地模拟模型服务，验证模型连接、空译文重试、动态内容及长文本翻译、停止自动翻译、真实网页回填及原文恢复。测试机需要安装 Chrome，可通过 `TRANSLATE_CHROME_PATH` 指定浏览器可执行文件路径。测试只对临时构建副本申请本机模拟服务的主机权限。
+安装后请保留解压出的文件夹，Chrome 会从这里加载插件。原来的 ZIP 文件可以删除。
 
-## 工程结构
+## 首次设置
 
-```text
-src/
-├── entrypoints/                 # WXT 运行入口
-│   ├── background.ts            # Manifest V3 Service Worker
-│   ├── page-content.ts          # 由 Background 按需注入的网页脚本
-│   ├── popup/                   # 工具栏弹窗
-│   └── options/                 # 设置页面
-├── modules/
-│   ├── background/              # 翻译任务调度、运行状态、消息路由
-│   ├── page/                    # DOM 提取、语义分块、渲染和恢复
-│   ├── translation/             # AI 模型适配、上下文翻译及输出校验
-│   ├── settings/                # 配置存储与密钥管理
-│   └── cache/                   # 译文缓存
-├── shared/
-│   └── contracts/               # Zod 数据结构、消息协议、共享类型
-└── ui/                          # 扩展界面共用组件及样式
-```
+点击工具栏里的「AI 网页翻译」图标，再点「前往设置」。按你使用的模型服务填写信息。
 
-## 模块关系
+| 你使用的服务 | 需要填写什么 |
+| --- | --- |
+| OpenAI、DeepSeek、通义千问或 Kimi | 选择服务商后，插件会自动填入模型名称和 Base URL。确认账号可以使用该模型，再填入该服务商的 API Key。 |
+| Ollama 本地模型 | 先启动 Ollama，填写本机已安装的模型名称。默认地址为 `http://localhost:11434/v1`，API Key 可留空。 |
+| 自定义 OpenAI 兼容接口 | 填写模型名称、API Key 和服务商提供的 Base URL，如 `https://api.example.com/v1`，无需追加 `/chat/completions`。 |
+
+1. 选择「目标语言」，默认为简体中文，可选 11 种语言。
+2. 点击「测试连接」。如果 Chrome 请求访问模型服务的权限，核对域名后点击允许。
+3. 看到「模型连接成功」后，点击 **「保存设置」**。测试连接不会自动保存配置。
+
+## 开始翻译
+
+打开要阅读的网页，点击扩展图标，确认模型和目标语言，再点击 **「翻译网页」**。你可以关掉弹窗继续阅读，重新打开时能查看翻译进度和失败数量。
+
+| 你想做什么 | 点击哪个按钮 | 结果 |
+| --- | --- | --- |
+| 翻到一半就停下 | 取消翻译 | 停止当前任务，保留已经显示的译文。 |
+| 当前内容已译完，不再翻译新内容 | 停止自动翻译 | 保留已有译文，之后加载的内容保持原文。 |
+| 核对原文或换个模型重译 | 恢复原文 | 停止翻译并恢复原文，之后可以再次翻译。 |
+
+## 常见问题
+
+**为什么打开下一篇文章后没有自动翻译？**
+
+自动翻译仅对当前页面生效。刷新页面或网页地址变化后，请重新点击「翻译网页」。如果弹窗仍显示上一轮任务已停止，先点击「恢复原文」。
+
+**测试连接失败怎么办？**
+
+先核对 API Key、模型名称和 Base URL。模型名称可以手动输入。远程接口须使用 HTTPS，只有本机回环地址可以使用 HTTP。若提示模型不支持当前请求，请换用支持结构化输出或工具调用的模型，再测试连接。
+
+**网页内容会发给谁？API Key 存在哪里？**
+
+翻译时，扩展会把待翻译的文字、页面标题和相邻段落等上下文发送给你选择的模型服务。翻译敏感内容前，请确认这些信息可以交给该服务处理。
+
+API Key 保存在当前浏览器的本地扩展存储中，**未加密，关闭浏览器后仍会保留**。要删除当前密钥，在「设置」中勾选「保存时清除当前服务的 API Key」，再点击「保存设置」。
+
+**会产生费用吗？**
+
+测试连接、翻译网页和自动翻译新增内容都会调用模型。使用按量计费的服务时，这些请求可能产生费用。阅读持续更新的网页时，可以点击「停止自动翻译」来停止后续调用。
+
+## 项目架构
+
+扩展在 Chrome 内完成网页处理和翻译调度，直接调用你配置的云端或本地模型，无需额外部署后端服务。
 
 ```mermaid
 flowchart LR
-    UI[Popup / Options] --> BG[Background Service Worker]
-    BG <-->|页面命令 / 翻译批次| PAGE[Content Script]
-    PAGE <-->|DOM 提取与回填| WEB[网页]
-    BG --> AI[AI 翻译引擎]
-    BG --> SETTINGS[配置与密钥]
-    BG --> CACHE[翻译缓存]
-    AI --> MODELS[DeepAgent + 用户配置的 AI 服务]
+    UI["弹窗与设置页"] <--> BG["后台 Service Worker"]
+    BG <-->|原文与译文| PAGE["页面脚本 Content Script"]
+    PAGE <-->|提取与回填| WEB["当前网页"]
+    BG <--> AI["AI 翻译引擎"]
+    AI <--> MODELS["云端模型或本机 Ollama"]
+    BG <--> SETTINGS["本地配置与密钥"]
+    BG -.-> CACHE["翻译缓存（规划中）"]
 ```
 
-- 入口负责装配对应模块，运行环境相关逻辑保留在各自的入口和模块内部。
-- `shared/contracts` 是跨模块公共契约，包含可序列化的数据、类型和双向占位符解析校验。网页 DOM 元素及占位符映射由 Content Script 持有，凭据由 Background 管理。
-- 页面端使用 `activeTab` 和 `scripting` 在用户触发后，通过 `browser.scripting.executeScript` 注入 `page-content.js`。生命周期及重复注入处理留在页面/后台模块。模型服务跨域访问通过按需申请的可选主机权限实现。
-- Background 校验消息结构、发送方所属运行环境及任务身份。配置和密钥相关指令只接受来自可信扩展界面的请求，网页翻译消息绑定发送方标签页。
-- 翻译结果通过 `jobId`、`pageId`、`batchId` 和 `blockId` 对应当前页面任务；完整段落中的 `<m1>…</m1>`、`<m2/>` 标记支持语序调整、节点映射及安全回填。
-- Content Script 分时扫描 DOM、分批回填和恢复，并通过 `MutationObserver` 合并宿主页面变更、只处理受影响的语义容器。已渲染内容进入节点索引，避免被重复提交模型。
-- AI 引擎基于用户配置实例化 LangChain ChatOpenAI 兼容模型，由 `deepagents/browser` 的 DeepAgent Harness 生成结构化译文。长区块在模型适配层按句子、词语、Unicode 及标记边界拆分，每批模型输入最多 8 个片段，协议文本合计不超过 6000 字符；全片通过校验后才重组原始 blockId 的译文。模型连接测试执行同一结构化翻译流程；瞬态错误及结构异常采用有限重试。
+1. **提取原文**。点击「翻译网页」后，后台启动页面脚本。脚本按段落提取文字，记录链接、加粗等元素的位置，优先提交屏幕上可见的内容。
+2. **调用模型**。后台管理模型配置和 API Key。翻译引擎使用 LangChain 和 DeepAgent，将文字和上下文分批发送给所选模型。页面脚本无需接触密钥。
+3. **显示译文**。翻译引擎检查返回的段落和格式标记，页面脚本将通过检查的译文填回原处。这样既能保留原有链接，也能在点击「恢复原文」时还原页面。
 
-## 公共契约与模块分工
-
-| 模块 | 当前入口/接口 | 开发智能体 |
-| --- | --- | --- |
-| 消息与公共数据结构 | `shared/contracts/messages.ts`、`translation.ts`、`markup.ts`、`settings.ts`、`providers.ts`、`result.ts` | 主智能体 |
-| Background | `modules/background/coordinator.ts`、`register-messages.ts` | 主智能体 |
-| 配置与密钥 | `modules/settings/storage.ts` | 主智能体 |
-| 本地缓存 | `modules/cache/contracts.ts` | 主智能体 |
-| 网页 DOM 处理 | `modules/page/extract.ts`、`render.ts`、`controller.ts` | `dom_translation` |
-| AI 翻译引擎 | `modules/translation/provider.ts`、`harness.ts`、`chunking.ts` | `ai_translation` |
-| 插件界面 | `entrypoints/popup/`、`entrypoints/options/`、`ui/` | `extension_ui` |
-
-基础工程包含 WXT、TypeScript、React、原生 CSS、Zod、LangChain.js、Deep Agents 和 Vitest。Deep Agents 使用经过 Chrome Service Worker 验证的 1.14.1 浏览器入口，在 WXT 构建中将 DeepAgents 的文件匹配依赖定向适配为浏览器兼容的 `picomatch/posix`。缓存模块及更完整的浏览器自动化测试将在对应功能阶段完善。
-
-完整技术路线见 [项目架构](.codex/architecture.md)，智能体工作方式见 [协作规范](.codex/collaboration.md)。
+详细的模块职责和接口说明见[开发指南](DEVELOPMENT.md#模块关系)。
