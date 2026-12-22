@@ -1,3 +1,4 @@
+import { routeKey } from '../modules/page/route';
 import { browser } from 'wxt/browser';
 import { pageCommandSchema } from '../shared/contracts/messages';
 import type { PageResponse } from '../shared/contracts/messages';
@@ -33,7 +34,11 @@ export default defineUnlistedScript(() => {
         sendResponse({ ok: true, data: controller.getStatus() });
         break;
       case 'page.start':
-        sendResponse(controller.start(command.data.jobId, command.data.preferences, command.data.maxConcurrency));
+        if (command.data.route !== routeKey(location.href)) {
+          sendResponse({ ok: false, error: { code: 'CANCELLED', message: '翻译任务已取消。' } });
+          break;
+        }
+        sendResponse(controller.start(command.data.jobId, command.data.preferences, command.data.maxConcurrency, command.data.reuse));
         break;
       case 'page.cancel':
         sendResponse(controller.cancel(command.data.jobId));
@@ -50,5 +55,9 @@ export default defineUnlistedScript(() => {
     }
   });
 
+  // Do not revive stale jobs or translated DOM from the back/forward cache.
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) controller.restore();
+  });
   context[listenerKey] = true;
 });

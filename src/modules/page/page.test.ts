@@ -7,10 +7,12 @@ import type { PageTranslationTransport } from './contracts';
 import { DocumentTranslationController } from './controller';
 import { extractPage, extractPageAsync } from './extract';
 import { applyTranslation, restoreBlock } from './render';
+import { routeKey } from './route';
 
 const preferences = DEFAULT_SETTINGS.translation;
 
 beforeEach(() => {
+  window.history.replaceState({}, '', '/');
   document.body.replaceChildren();
   document.documentElement.lang = 'en';
 });
@@ -130,6 +132,96 @@ function deferredTransport() {
 }
 
 describe('page task lifecycle', () => {
+  it('ignores ordinary anchors and distinguishes query and hash-router destinations', () => {
+    expect(routeKey('/docs?q=test#intro')).toBe('/docs?q=test');
+    expect(routeKey('/docs#/build#top')).toBe('/docs#/build');
+    expect(routeKey('/docs#!article')).toBe('/docs#!article');
+    expect(routeKey('/docs#/build')).not.toBe(routeKey('/docs#/read'));
+  });
+
+  it('keeps the original navigation nodes through SPA transitions and restores the latest article', async () => {
+    document.body.innerHTML = '<nav><button>Home</button></nav><div role="navigation"><p>Docs</p></div><article>Local server</article>';
+    const button = document.querySelector('button')!;
+    const source = button.firstChild;
+    const article = document.querySelector('article')!;
+    const { pending, transport } = deferredTransport();
+    const controller = new DocumentTranslationController(document, transport);
+    controller.start('local', preferences, 1);
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    expect(pending[0]!.batch.blocks.map((block) => block.navigation)).toEqual([true, true, undefined]);
+    pending[0]!.resolve(translatedBatch(pending[0]!.batch));
+    await vi.waitFor(() => expect(controller.getStatus().state).toBe('translated'));
+    const translated = button.firstChild;
+
+    window.history.pushState({}, '', '#section');
+    expect(controller.getStatus().state).toBe('translated');
+    window.history.pushState({}, '', '#/build');
+    expect(controller.getStatus().state).toBe('cancelled');
+    expect(controller.getStatus().error).toBeUndefined();
+    button.classList.add('selected');
+    article.textContent = 'Build a server';
+    const latest = article.firstChild;
+    controller.start('build', preferences, 1, true);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    expect(button.firstChild).toBe(translated);
+    expect(pending[1]!.batch.blocks.map((block) => block.text)).toEqual(['Build a server']);
+    pending[1]!.resolve(translatedBatch(pending[1]!.batch));
+    await vi.waitFor(() => expect(controller.getStatus().state).toBe('translated'));
+    expect(controller.getStatus().progress).toEqual({ total: 3, translated: 3, failed: 0 });
+    expect(article.textContent).toBe('译 Build a server');
+
+    window.history.replaceState({}, '', '#!/another');
+    controller.start('same-body', preferences, 1, true);
+    await vi.waitFor(() => expect(controller.getStatus().state).toBe('translated'));
+    expect(pending).toHaveLength(2);
+    expect(button.firstChild).toBe(translated);
+    expect((await controller.restoreAsync()).ok).toBe(true);
+    expect(button.firstChild).toBe(source);
+    expect(article.firstChild).toBe(latest);
+  });
+
+  it('restores a translated article that the router detached and later reattached', async () => {
+    document.body.innerHTML = '<article>Original text</article>';
+    const article = document.querySelector('article')!;
+    const original = article.firstChild;
+    const { pending, transport } = deferredTransport();
+    const controller = new DocumentTranslationController(document, transport);
+    controller.start('first', preferences, 1);
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    pending[0]!.resolve(translatedBatch(pending[0]!.batch));
+    await vi.waitFor(() => expect(controller.getStatus().state).toBe('translated'));
+
+    window.history.pushState({}, '', '/empty');
+    article.remove();
+    controller.start('second', preferences, 1, true);
+    await vi.waitFor(() => expect(controller.getStatus().state).toBe('translated'));
+    window.history.pushState({}, '', '/');
+    document.body.append(article);
+    controller.start('return', preferences, 1, true);
+    await vi.waitFor(() => expect(controller.getStatus().state).toBe('translated'));
+    expect(pending).toHaveLength(1);
+    expect((await controller.restoreAsync()).ok).toBe(true);
+    expect(article.firstChild).toBe(original);
+  });
+
+  it('does not submit translated remnants when a route replaces only part of an inline block', async () => {
+    document.body.innerHTML = '<p>Read <strong>this article</strong> first</p>';
+    const { pending, transport } = deferredTransport();
+    const controller = new DocumentTranslationController(document, transport);
+    controller.start('first', preferences, 1);
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    pending[0]!.resolve(translatedBatch(pending[0]!.batch));
+    await vi.waitFor(() => expect(controller.getStatus().state).toBe('translated'));
+
+    window.history.pushState({}, '', '/next');
+    document.querySelector('strong')!.textContent = 'next article';
+    controller.start('second', preferences, 1, true);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    expect(pending[1]!.batch.blocks.map((block) => block.text)).toEqual(['<m1>next article</m1>']);
+    controller.cancel('second');
+    pending[1]!.resolve(translatedBatch(pending[1]!.batch));
+  });
+
   it('returns immediately, limits concurrent batches, applies progressively, and ignores a cancelled response', async () => {
     document.body.innerHTML = Array.from({ length: 10 }, (_, index) => `<p>Paragraph ${index}</p>`).join('');
     const { pending, transport } = deferredTransport();

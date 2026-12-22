@@ -14,11 +14,11 @@ const mocks = vi.hoisted(() => {
     return {
       data,
       async setAccessLevel() {},
-      async get(key: string) { return { [key]: data.get(key) }; },
+      async get(key: string | null) { return key === null ? Object.fromEntries(data) : { [key]: data.get(key) }; },
       async set(entries: Record<string, unknown>) {
         for (const [key, value] of Object.entries(entries)) data.set(key, structuredClone(value));
       },
-      async remove(key: string) { data.delete(key); },
+      async remove(key: string | string[]) { for (const k of [key].flat()) data.delete(k); },
     };
   };
   return {
@@ -40,7 +40,8 @@ const model = { provider: 'openai-compatible', model: 'configured-model', baseUr
 
 function wirePage(getCoordinator: () => BrowserTranslationCoordinator) {
   let controller: DocumentTranslationController | undefined;
-  mocks.browser.scripting.executeScript.mockImplementation(async () => {
+  mocks.browser.scripting.executeScript.mockImplementation(async ({ func }) => {
+    if (func) return [{ documentId: 'document-1', result: { href: document.location.href, reload: false } }];
     controller = new DocumentTranslationController(document, {
       translateBatch: (batch) => getCoordinator().translateBatch(tabId, batch),
       reportStatus: (status) => getCoordinator().reportStatus(tabId, status),
@@ -51,7 +52,7 @@ function wirePage(getCoordinator: () => BrowserTranslationCoordinator) {
     switch (command.type) {
       case 'page.ping': return { ok: true, data: { ready: true } };
       case 'page.status': return { ok: true, data: controller.getStatus() };
-      case 'page.start': return controller.start(command.jobId, command.preferences, command.maxConcurrency);
+      case 'page.start': return controller.start(command.jobId, command.preferences, command.maxConcurrency, command.reuse);
       case 'page.cancel': return controller.cancel(command.jobId);
       case 'page.restore': return controller.restoreAsync();
     }
@@ -180,6 +181,118 @@ describe('Background and DOM integration', () => {
     expect((await coordinator.restore(tabId)).ok).toBe(true);
     expect(document.querySelector('#first')?.textContent).toBe('Original paragraph.');
     expect(added.textContent).toBe('New paragraph.');
+  });
+
+  it('continues a docs session across routes and worker restart without re-sending menu or cached article', async () => {
+    const calls: string[][] = [];
+    mocks.factory.mockReturnValue({ ok: true, data: {
+      async translate({ batch }: TranslationRequest) {
+        calls.push(batch.blocks.map(b => b.text));
+        return { ok: true, data: { ...batch, blocks: batch.blocks.map(({ blockId, text }) =>
+          ({ blockId, status: 'translated', text: '译 ' + text })) } };
+      },
+    } });
+    await saveSettings({ ...DEFAULT_SETTINGS, model, autoTranslate: true });
+    let coordinator = new BrowserTranslationCoordinator();
+    wirePage(() => coordinator);
+    const render = (chapter: string) => {
+      history.pushState({}, '', '/' + chapter);
+      document.title = chapter;
+      document.body.innerHTML = '<nav>Common menu</nav><article>Chapter ' + chapter + '</article>';
+    };
+    const wait = (chapter: string) => vi.waitFor(() => {
+      expect(document.querySelector('article')?.textContent).toBe('译 Chapter ' + chapter);
+      expect(document.querySelector('nav')?.textContent).toBe('译 Common menu');
+    });
+    render('A');
+    await coordinator.start(tabId);
+    await wait('A');
+    coordinator = new BrowserTranslationCoordinator();
+    render('B');
+    await coordinator.navigate(tabId, location.href);
+    await wait('B');
+    render('C');
+    await coordinator.navigate(tabId, location.href);
+    render('A');
+    await coordinator.navigate(tabId, location.href);
+    await wait('A');
+    expect(calls).toEqual([['Common menu', 'Chapter A'], ['Chapter B']]);
+    await coordinator.restore(tabId);
+    render('B');
+    await coordinator.navigate(tabId, location.href);
+    await new Promise(resolve => setTimeout(resolve, 270));
+    expect(document.querySelector('article')?.textContent).toBe('Chapter B');
+    await coordinator.start(tabId);
+    await wait('B');
+    expect(calls).toHaveLength(2);
+    await coordinator.cancel(tabId);
+    await coordinator.close(tabId);
+    expect(mocks.browser.storage.session.data.size).toBe(0);
+  });
+
+  it('reuses the cache in a new document but invalidates translations when the model changes', async () => {
+    const calls: string[] = [];
+    mocks.factory.mockReturnValue({ ok: true, data: {
+      async translate({ batch }: TranslationRequest) {
+        calls.push(...batch.blocks.map(block => block.text));
+        return { ok: true, data: { ...batch, blocks: batch.blocks.map(({ blockId, text }) =>
+          ({ blockId, status: 'translated', text: '译 ' + text })) } };
+      },
+    } });
+    await saveSettings({ ...DEFAULT_SETTINGS, model, autoTranslate: true });
+    const coordinator = new BrowserTranslationCoordinator();
+    wirePage(() => coordinator);
+    document.body.innerHTML = '<nav>Docs</nav><article>Article</article>';
+    await coordinator.start(tabId);
+    await vi.waitFor(() => expect(document.body.textContent).toBe('译 Docs译 Article'));
+    await coordinator.restore(tabId);
+    await coordinator.start(tabId);
+    await vi.waitFor(() => expect(document.body.textContent).toBe('译 Docs译 Article'));
+
+    // Replace the script context as a normal same-origin link would.
+    wirePage(() => coordinator);
+    history.pushState({}, '', '/fresh');
+    document.body.innerHTML = '<nav>Docs</nav><article>Another</article>';
+    const inspect = { documentId: 'second', result: { href: location.href, reload: false } };
+    mocks.browser.scripting.executeScript.mockResolvedValueOnce([inspect]).mockResolvedValueOnce([inspect]);
+    await coordinator.navigate(tabId, location.href);
+    await vi.waitFor(() => expect(document.body.textContent).toBe('译 Docs译 Another'));
+    expect(calls).toEqual(['Docs', 'Article', 'Another']);
+
+    await saveSettings({ ...DEFAULT_SETTINGS, model: { ...model, model: 'other' }, autoTranslate: true });
+    history.pushState({}, '', '/changed');
+    await coordinator.navigate(tabId, location.href);
+    await vi.waitFor(() => expect(calls).toEqual(['Docs', 'Article', 'Another', 'Docs', 'Another']));
+    await coordinator.restore(tabId);
+    await coordinator.close(tabId);
+  });
+
+  it('keeps route continuation opt-in and resets a session on reload or lost permission', async () => {
+    const translate = vi.fn(async ({ batch }: TranslationRequest) => ({
+      ok: true, data: { ...batch, blocks: batch.blocks.map(({ blockId, text }) => ({ blockId, status: 'translated', text: '译 ' + text })) },
+    }));
+    mocks.factory.mockReturnValue({ ok: true, data: { translate } });
+    const coordinator = new BrowserTranslationCoordinator();
+    wirePage(() => coordinator);
+    document.body.innerHTML = '<article>Content</article>';
+    await coordinator.start(tabId);
+    await vi.waitFor(() => expect(document.body.textContent).toBe('译 Content'));
+    history.pushState({}, '', '/disabled');
+    document.body.innerHTML = '<article>Changed</article>';
+    await coordinator.navigate(tabId, location.href);
+    await new Promise(resolve => setTimeout(resolve, 270));
+    expect(translate).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toBe('Changed');
+    mocks.browser.scripting.executeScript.mockResolvedValueOnce([
+      { documentId: 'reloaded', result: { href: location.href, reload: true } },
+    ]);
+    await coordinator.navigate(tabId, location.href);
+    expect(mocks.browser.storage.session.data.size).toBe(0);
+    await coordinator.start(tabId);
+    await vi.waitFor(() => expect(document.body.textContent).toBe('译 Changed'));
+    await coordinator.navigate(tabId, undefined);
+    expect(mocks.browser.storage.session.data.size).toBe(0);
+    await coordinator.restore(tabId);
   });
 
   it('does not use an API key saved for a different model endpoint', async () => {

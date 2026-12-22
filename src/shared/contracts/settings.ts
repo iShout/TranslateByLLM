@@ -24,6 +24,7 @@ export const modelConfigurationSchema = z.object({
 });
 
 export const settingsSchema = z.object({
+  autoTranslate: z.boolean().default(false),
   model: modelConfigurationSchema.nullable(),
   translation: translationPreferencesSchema,
   maxConcurrency: z.number().int().positive(),
@@ -41,6 +42,7 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type SettingsSnapshot = z.infer<typeof settingsSnapshotSchema>;
 
 export const DEFAULT_SETTINGS: Settings = {
+  autoTranslate: false,
   model: null,
   translation: {
     targetLanguage: 'zh-CN',

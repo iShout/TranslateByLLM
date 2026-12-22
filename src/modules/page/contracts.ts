@@ -41,7 +41,7 @@ export interface PageTranslationTransport {
 /** Document-scoped lifecycle for extraction, translation, safe rendering and restoration. */
 export interface PageTranslationController {
   getStatus(): TranslationStatus;
-  start(jobId: string, preferences: TranslationPreferences, maxConcurrency: number): Result<TranslationStatus>;
+  start(jobId: string, preferences: TranslationPreferences, maxConcurrency: number, reuse?: boolean): Result<TranslationStatus>;
   cancel(jobId: string): Result<TranslationStatus>;
   restore(): Result<TranslationStatus>;
   restoreAsync(): Promise<Result<TranslationStatus>>;

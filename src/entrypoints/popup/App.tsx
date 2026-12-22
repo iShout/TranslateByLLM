@@ -116,7 +116,8 @@ export default function App() {
   const currentLanguage = snapshot?.settings.translation.targetLanguage;
   const languageLabel = TARGET_LANGUAGES.find((item) => item.value === currentLanguage)?.label ?? currentLanguage;
   const translating = status?.state === 'starting' || status?.state === 'translating';
-  const canRestore = status?.state === 'translated' || status?.state === 'cancelled' || status?.state === 'failed';
+  const canStop = translating || status?.state === 'translated';
+  const canRestore = canStop || status?.state === 'cancelled' || status?.state === 'failed';
   const progress = status?.progress;
   const error = actionError || statusError || status?.error?.message;
 
@@ -143,7 +144,13 @@ export default function App() {
               <p className="status-label">
                 {status ? STATUS_LABELS[status.state] : statusError ? '状态读取失败' : '正在读取网页状态…'}
               </p>
-              {status?.state === 'translated' && <p className="hint">新增的网页内容会自动翻译。</p>}
+              {status?.state === 'translated' && (
+                <p className="hint">
+                  {snapshot?.settings.autoTranslate
+                    ? '当前标签页会自动翻译新增内容和同一网站的新页面。'
+                    : '当前页面新增的内容会自动翻译。'}
+                </p>
+              )}
               {progress && progress.total > 0 && (
                 <>
                   <progress aria-label="翻译进度" max={progress.total}
@@ -158,34 +165,24 @@ export default function App() {
           )}
 
           <div className="actions popup-actions">
-            {translating ? (
-              <>
-                <button type="button" disabled={action !== null}
-                  onClick={() => void controlTranslation('translation.cancel')}>
-                  {action === 'translation.cancel' ? '取消中…' : '取消翻译'}
-                </button>
-                <button type="button" disabled={action !== null}
-                  onClick={() => void controlTranslation('translation.restore')}>恢复原文</button>
-              </>
-            ) : canRestore ? (
-              <>
-                {status?.state === 'translated' && (
-                  <button type="button" disabled={action !== null}
-                    onClick={() => void controlTranslation('translation.cancel')}>
-                    {action === 'translation.cancel' ? '停止中…' : '停止自动翻译'}
-                  </button>
-                )}
-                <button className="primary" type="button" disabled={action !== null}
-                  onClick={() => void controlTranslation('translation.restore')}>
-                  {action === 'translation.restore' ? '恢复中…' : '恢复原文'}
-                </button>
-              </>
+            {canStop ? (
+              <button type="button" disabled={action !== null}
+                onClick={() => void controlTranslation('translation.cancel')}>
+                {action === 'translation.cancel' ? '停止中…' : translating ? '停止翻译' : '停止自动翻译'}
+              </button>
             ) : needsConfiguration ? (
-              <button className="primary" type="button" onClick={openSettings}>前往设置</button>
+              <button className="primary" type="button" disabled={action !== null}
+                onClick={openSettings}>前往设置</button>
             ) : (
               <button className="primary" type="button" disabled={tabId === null || !status || action !== null}
                 onClick={() => void controlTranslation('translation.start')}>
-                {action === 'translation.start' ? '启动中…' : '翻译网页'}
+                {action === 'translation.start' ? '启动中…' : status?.state === 'failed' ? '重新翻译' : '翻译网页'}
+              </button>
+            )}
+            {canRestore && (
+              <button className={canStop ? 'primary' : undefined} type="button" disabled={action !== null}
+                onClick={() => void controlTranslation('translation.restore')}>
+                {action === 'translation.restore' ? '恢复中…' : '恢复原文'}
               </button>
             )}
           </div>

@@ -55,6 +55,8 @@ export const pageCommandSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('page.start'),
     jobId: jobIdSchema,
+    route: z.string().min(1),
+    reuse: z.boolean(),
     preferences: translationPreferencesSchema,
     maxConcurrency: z.number().int().positive(),
   }),

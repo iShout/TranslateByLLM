@@ -78,9 +78,9 @@ export function registerBackgroundMessages(): void {
   });
 
   browser.tabs.onRemoved.addListener((tabId) => {
-    void coordinator.discard(tabId);
+    void coordinator.close(tabId);
   });
-  browser.tabs.onUpdated.addListener((tabId, change) => {
-    if (change.status === 'loading') void coordinator.discard(tabId);
+  browser.tabs.onUpdated.addListener((tabId, change, tab) => {
+    if (change.url !== undefined || change.status === 'complete') void coordinator.navigate(tabId, tab.url);
   });
 }

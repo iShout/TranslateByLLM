@@ -63,6 +63,12 @@ fieldset {
   font-weight: 600;
 }
 
+.field > legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
 input:not([type="checkbox"]),
 select {
   width: 100%;

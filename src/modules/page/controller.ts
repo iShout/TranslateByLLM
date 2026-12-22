@@ -4,6 +4,7 @@ import { translationBatchResultSchema, type TranslationBatch, type TranslationSt
 import type { DomBlock, DomSnapshot, PageTranslationController, PageTranslationTransport } from './contracts';
 import { extractPageAsync, isBlockBoundary, isProtectedElement, semanticContainer } from './extract';
 import { applyTranslation, matchesSnapshot, restoreBlock, type AppliedBlock } from './render';
+import { routeKey } from './route';
 import { yieldToPage } from './yield';
 
 type Progress = NonNullable<TranslationStatus['progress']>;
@@ -31,7 +32,6 @@ interface PageRun {
   pending: MutationRecord[];
   tracks: Set<TrackedBlock>;
   owners: WeakMap<Node, TrackedBlock>;
-  outputText: WeakMap<Text, string>;
 }
 
 const priorityOrder = { visible: 0, nearby: 1, offscreen: 2 };
@@ -88,6 +88,8 @@ export class DocumentTranslationController implements PageTranslationController 
   private status: TranslationStatus = { state: 'idle' };
   private run?: PageRun;
   private applied = new Set<AppliedBlock>();
+  // SPA routers may temporarily detach rendered nodes and then insert them on a later route.
+  private readonly outputBlocks = new WeakMap<Text, AppliedBlock>();
   private generation = 0;
 
   constructor(private readonly document: Document, private readonly transport: PageTranslationTransport) {}
@@ -97,7 +99,7 @@ export class DocumentTranslationController implements PageTranslationController 
     return this.status;
   }
 
-  start(jobId: string, preferences: TranslationPreferences, maxConcurrency: number): Result<TranslationStatus> {
+  start(jobId: string, preferences: TranslationPreferences, maxConcurrency: number, reuse = false): Result<TranslationStatus> {
     if (this.run?.jobId === jobId) return { ok: true, data: this.getStatus() };
     if (preferences.displayMode === 'bilingual') {
       return { ok: false, error: { code: 'NOT_IMPLEMENTED', message: '当前版本暂不支持双语显示。' } };
@@ -107,7 +109,7 @@ export class DocumentTranslationController implements PageTranslationController 
     const run: PageRun = {
       jobId,
       pageId: crypto.getRandomValues(new Uint32Array(4)).join('-'),
-      url: this.document.location.href,
+      url: routeKey(this.document.location.href),
       maxConcurrency,
       stopped: false,
       processing: true,
@@ -118,12 +120,11 @@ export class DocumentTranslationController implements PageTranslationController 
       pending: [],
       tracks: new Set(),
       owners: new WeakMap(),
-      outputText: new WeakMap(),
     };
     this.run = run;
     this.status = { state: 'starting', jobId, pageId: run.pageId, progress: { ...run.progress } };
     // Let Background receive the pageId before scanning or submitting batches.
-    run.timer = setTimeout(() => { void this.process(run, true); }, 0);
+    run.timer = setTimeout(() => { void this.process(run, true, reuse); }, 0);
     return { ok: true, data: this.status };
   }
 
@@ -205,8 +206,8 @@ export class DocumentTranslationController implements PageTranslationController 
 
   private isActive(run: PageRun): boolean {
     if (this.run !== run || run.stopped) return false;
-    if (run.url === this.document.location.href) return true;
-    this.cancelRun(run, { code: 'CANCELLED', message: '页面地址已发生变化。' });
+    if (run.url === routeKey(this.document.location.href)) return true;
+    this.cancelRun(run);
     return false;
   }
 
@@ -281,8 +282,15 @@ export class DocumentTranslationController implements PageTranslationController 
     if (run.owners.has(node)) return true;
     if (node.nodeType !== Node.TEXT_NODE) return false;
     const text = node as Text;
-    const output = run.outputText.get(text);
-    return output !== undefined && hasRenderedText(text, output);
+    const applied = this.outputBlocks.get(text);
+    const output = applied?.rendered.text.get(text);
+    if (!applied || !output || !hasRenderedText(text, output)) return false;
+    // A previously detached subtree can become live again after its strong references were dropped.
+    if (!this.applied.has(applied) && matchesSnapshot(applied.block, applied.rendered)) {
+      this.applied.add(applied);
+      this.trackApplied(run, applied);
+    }
+    return true;
   }
 
   private async registerBlocks(run: PageRun, blocks: readonly DomBlock[]): Promise<TrackedBlock[]> {
@@ -408,14 +416,45 @@ export class DocumentTranslationController implements PageTranslationController 
     if (!reported.ok && reported.error.code === 'CANCELLED' && this.isActive(run)) this.cancelRun(run, reported.error);
   }
 
-  private async process(run: PageRun, initial: boolean) {
+  private trackApplied(run: PageRun, applied: AppliedBlock) {
+    const track = { dom: applied.block, snapshot: applied.rendered, applied };
+    run.tracks.add(track);
+    this.index(run, track);
+    run.progress.total++;
+    run.progress.translated++;
+  }
+
+  /** Re-index surviving translations without touching the DOM or submitting them as new source. */
+  private async reuseApplied(run: PageRun) {
+    let count = 0;
+    let started = performance.now();
+    for (const applied of this.applied) {
+      if (matchesSnapshot(applied.block, applied.rendered)) {
+        this.trackApplied(run, applied);
+      } else if (!hasLiveOutput(applied)) {
+        this.applied.delete(applied);
+      }
+      if (++count >= 100 || performance.now() - started >= 8) {
+        await yieldToPage(this.document);
+        if (!this.isActive(run)) return;
+        count = 0;
+        started = performance.now();
+      }
+    }
+  }
+
+  private async process(run: PageRun, initial: boolean, reuse = false) {
     run.timer = undefined;
     if (!this.isActive(run)) return;
     run.processing = true;
     run.staleFailure = false;
     try {
       let roots: Element[] | undefined;
-      if (initial) {
+      if (initial && reuse) {
+        this.observe(run);
+        await this.reuseApplied(run);
+        if (!this.isActive(run)) return;
+      } else if (initial) {
         await this.restoreInChunks(() => this.isActive(run));
         if (!this.isActive(run)) return;
         if (this.applied.size) {
@@ -542,7 +581,7 @@ export class DocumentTranslationController implements PageTranslationController 
           item.applied = applied.data;
           item.snapshot = applied.data.rendered;
           this.applied.add(applied.data);
-          for (const [node, text] of item.snapshot.text) run.outputText.set(node, text);
+          for (const node of item.snapshot.text.keys()) this.outputBlocks.set(node, applied.data);
           this.index(run, item);
         }
         run.progress.translated++;

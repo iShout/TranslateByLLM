@@ -180,6 +180,7 @@ function* scanPage(document: Document, pageId: string, options: ExtractionOption
         blockId: options.nextBlockId?.() ?? `b${blocks.length + 1}`,
         text: serialized.trim(),
         priority: priorityFor(document, nodes),
+        ...(container.closest('nav, [role="navigation"]') ? { navigation: true } : {}),
         context: { heading },
       },
       container,

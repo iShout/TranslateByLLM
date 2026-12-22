@@ -20,7 +20,7 @@ npm run dev
 
 开发时在 Chrome 的扩展程序管理页面加载 `.output/chrome-mv3-dev/`，保持开发服务运行以使用热更新。
 
-浏览器回归测试使用临时 Chrome 配置和本地模拟模型服务，验证模型连接、空译文重试、动态内容及长文本翻译、停止自动翻译、真实网页回填及原文恢复。测试机需要安装 Chrome，可通过 `TRANSLATE_CHROME_PATH` 指定浏览器可执行文件路径。测试只对临时构建副本申请本机模拟服务的主机权限。
+浏览器回归测试使用临时 Chrome 配置和本地模拟模型服务，验证模型连接、空译文重试、动态内容及长文本翻译、同源路由接续、区块缓存、标签页隔离、停止自动翻译、刷新失效、真实网页回填及原文恢复。测试机需要安装 Chrome，可通过 `TRANSLATE_CHROME_PATH` 指定浏览器可执行文件路径。测试只对临时构建副本申请本机模拟服务的主机权限。
 
 ## 更新随仓库分发的安装包
 
@@ -67,18 +67,24 @@ flowchart LR
 - Content Script 分时扫描 DOM、分批回填和恢复，并通过 `MutationObserver` 合并宿主页面变更、只处理受影响的语义容器。已渲染内容进入节点索引，避免被重复提交模型。
 - AI 引擎基于用户配置实例化 LangChain ChatOpenAI 兼容模型，由 `deepagents/browser` 的 DeepAgent Harness 生成结构化译文。长区块在模型适配层按句子、词语、Unicode 及标记边界拆分，每批模型输入最多 8 个片段，协议文本合计不超过 6000 字符；全片通过校验后才重组原始 blockId 的译文。模型连接测试执行同一结构化翻译流程；瞬态错误及结构异常采用有限重试。
 
+## 会话、路由与缓存
+
+- 每个标签页需手动启动。Background 按 tabId 保存会话快照。通过 tabs.onUpdated、主文档 documentId 和导航类型识别 SPA、普通导航及刷新，使用现有 activeTab 授权。开启同源续译后，路由稳定 200 ms 再启动新任务。普通锚点不会重启任务，支持 `#/`、`#!` 路由。
+- 每次换页替换 jobId 和 pageId，保留 sessionId。配置一致时优先复用仍与 DOM 快照匹配的已译区块。停止和恢复仅停用接续，刷新、跨源或关闭标签页会销毁会话。
+- 缓存按会话隔离，使用 chrome.storage.session，所有标签页共享约 6 MiB 的 LRU 预算。键包含原文协议、源语言、模型、翻译偏好及规则版本。正文另区分文章标题和当前章节，导航标签不随文章标题变化。仅存通过协议校验的成功译文，读取时绑定新批次和区块 ID。存储失败时继续请求模型。
+
 ## 公共契约与模块分工
 
 | 模块 | 当前入口/接口 | 开发智能体 |
 | --- | --- | --- |
 | 消息与公共数据结构 | `shared/contracts/messages.ts`、`translation.ts`、`markup.ts`、`settings.ts`、`providers.ts`、`result.ts` | 主智能体 |
-| Background | `modules/background/coordinator.ts`、`register-messages.ts` | 主智能体 |
+| Background | `modules/background/coordinator.ts`、`navigation.ts`、`register-messages.ts` | 主智能体 |
 | 配置与密钥 | `modules/settings/storage.ts` | 主智能体 |
-| 本地缓存 | `modules/cache/contracts.ts` | 主智能体 |
+| 本地缓存 | `modules/cache/contracts.ts`、`session.ts`、`translate.ts` | 主智能体 |
 | 网页 DOM 处理 | `modules/page/extract.ts`、`render.ts`、`controller.ts` | `dom_translation` |
 | AI 翻译引擎 | `modules/translation/provider.ts`、`harness.ts`、`chunking.ts` | `ai_translation` |
 | 插件界面 | `entrypoints/popup/`、`entrypoints/options/`、`ui/` | `extension_ui` |
 
-基础工程包含 WXT、TypeScript、React、原生 CSS、Zod、LangChain.js、Deep Agents 和 Vitest。Deep Agents 使用经过 Chrome Service Worker 验证的 1.14.1 浏览器入口，在 WXT 构建中将 DeepAgents 的文件匹配依赖定向适配为浏览器兼容的 `picomatch/posix`。缓存模块及更完整的浏览器自动化测试将在对应功能阶段完善。
+基础工程包含 WXT、TypeScript、React、原生 CSS、Zod、LangChain.js、Deep Agents 和 Vitest。Deep Agents 使用经过 Chrome Service Worker 验证的 1.14.1 浏览器入口，在 WXT 构建中将 DeepAgents 的文件匹配依赖定向适配为浏览器兼容的 `picomatch/posix`。
 
 完整技术路线见 [项目架构](.codex/architecture.md)，智能体工作方式见 [协作规范](.codex/collaboration.md)。

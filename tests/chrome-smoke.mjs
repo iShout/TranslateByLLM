@@ -31,6 +31,21 @@ const server = createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+  if (req.url.startsWith('/docs/')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><html lang="en"><body><nav>Common menu</nav><article></article>
+      <script>
+        function render(rebuild) {
+          if (rebuild) document.querySelector('nav').outerHTML = '<nav>Common menu</nav>';
+          document.title = 'Chapter ' + location.pathname.at(-1).toUpperCase();
+          document.querySelector('article').textContent = document.title;
+        }
+        function go(name, rebuild) { history.pushState({}, '', '/docs/' + name); render(rebuild); }
+        window.onpopstate = () => render(true);
+        render();
+      </script></body></html>`);
+    return;
+  }
   if (req.url === '/page') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(pageHtml); return; }
   if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404); res.end(); return; }
   try {
@@ -50,6 +65,7 @@ const server = createServer(async (req, res) => {
         text = pageCalls === 1 ? '<m1><m2></m2></m1>' : '在应用程序中，使用 <m1><m2>React Hooks</m2></m1> 管理状态。';
       } else if (block.text === 'New paragraph.') text = '新增段落。';
       else if (block.text.includes('Long sentence.')) text = block.text.replaceAll('Long sentence.', '长句。');
+      else if (block.text === 'Common menu' || block.text.startsWith('Chapter ')) text = '译：' + block.text;
       else throw new Error('Unexpected block in smoke test');
       return { blockId: block.blockId, text };
     });
@@ -222,6 +238,58 @@ try {
   assert.equal(restored?.ok, true, JSON.stringify(restored));
   assert.equal(await evaluate(page, 'document.querySelector("p").innerHTML===window.originalHtml && document.querySelector("p").firstChild===window.originalText && document.querySelector("a")===window.originalAnchor'), true);
   assert.equal(await evaluate(page, `document.querySelector('#new-paragraph').textContent === 'New paragraph.' && document.querySelector('#long-paragraph').textContent === ${JSON.stringify(longOriginal)} && document.querySelector('#long-paragraph strong') === window.dynamicStrong`), true);
+  assert.equal(saved.data.settings.autoTranslate, false);
+  const optedIn = await send({ type: 'settings.save', settings: { ...settings, autoTranslate: true } });
+  assert.equal(optedIn.data.settings.autoTranslate, true);
+  await cdp('Page.reload', {}, options);
+  await waitFor(() => evaluate(options, 'document.querySelector("#auto-translate")?.checked'), 'saved auto-translate option');
+
+  const docs = await tab(baseUrl + '/docs/a');
+  const docsId = await evaluate(options, '(async () => (await chrome.tabs.query({})).find(t => t.url?.endsWith("/docs/a")).id)()');
+  const control = type => send({ type: 'translation.' + type, tabId: docsId });
+  const article = (name) => waitFor(() => evaluate(docs, 'document.querySelector("article")?.textContent === ' + JSON.stringify(name)), name);
+  const getSession = () => evaluate(options, '(async () => (await chrome.storage.session.get("translation-session:' + docsId + '"))["translation-session:' + docsId + '"])()');
+  assert.equal((await control('start')).ok, true);
+  await article('译：Chapter A');
+  const session = await getSession();
+  assert.ok(session?.active);
+  const initialCalls = pageCalls;
+  const other = await tab(baseUrl + '/docs/a');
+  await evaluate(docs, 'window.navText = document.querySelector("nav").firstChild; go("b")');
+  await article('译：Chapter B');
+  assert.equal(await evaluate(docs, 'document.querySelector("nav").firstChild === window.navText'), true);
+  assert.deepEqual(requests.at(-1).input.blocks.map(b => b.text), ['Chapter B']);
+  assert.equal(pageCalls, initialCalls + 1);
+  assert.equal(await evaluate(other, 'document.querySelector("article").textContent'), 'Chapter A');
+  await evaluate(docs, 'history.back()');
+  await article('译：Chapter A');
+  assert.equal(pageCalls, initialCalls + 1, 'Returning to A should not make any model calls');
+  await evaluate(docs, 'go("b", true)');
+  await article('译：Chapter B');
+  assert.equal(await evaluate(docs, 'document.querySelector("nav").textContent'), '译：Common menu');
+  assert.equal(pageCalls, initialCalls + 1, 'Rebuilt menu and article should hit cache');
+  await cdp('Page.navigate', { url: baseUrl + '/docs/c' }, docs);
+  await article('译：Chapter C');
+  assert.deepEqual(requests.at(-1).input.blocks.map(b => b.text), ['Chapter C']);
+  assert.equal((await getSession()).sessionId, session.sessionId);
+  assert.equal((await control('cancel')).ok, true);
+  await evaluate(docs, 'go("d")');
+  await sleep(500);
+  assert.equal(await evaluate(docs, 'document.querySelector("article").textContent'), 'Chapter D');
+  assert.equal((await control('start')).ok, true);
+  await article('译：Chapter D');
+  const beforeReload = pageCalls;
+  await cdp('Page.reload', {}, docs);
+  await waitFor(async () => !(await getSession()), 'session removed on reload');
+  await article('Chapter D');
+  assert.equal(await evaluate(options, '(async () => Object.keys(await chrome.storage.session.get(null)).some(k => k.startsWith("translation-cache:' + session.sessionId + ':")))()'), false);
+  assert.equal(pageCalls, beforeReload);
+  assert.equal((await control('start')).ok, true);
+  await article('译：Chapter D');
+  assert.equal(pageCalls, beforeReload + 1);
+  await cdp('Page.navigate', { url: 'about:blank' }, docs);
+  await waitFor(async () => !(await getSession()), 'session removed when leaving origin');
+  console.log('Chrome session tests passed: SPA, re-created navigation, zero-call back, same-origin full navigation, tab isolation, stop, refresh and origin change.');
   const cleared = await send({ type: 'settings.save', settings, apiKey: null });
   assert.equal(cleared?.ok, true, JSON.stringify(cleared));
   assert.equal(cleared.data.hasApiKey, false);

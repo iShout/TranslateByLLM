@@ -10,6 +10,7 @@ export const translationBlockSchema = z.object({
   blockId: z.string().min(1),
   // 序列化文本可以包含由 Content Script 创建的内联元素占位符。
   text: z.string().min(1),
+  navigation: z.boolean().optional(),
   priority: z.enum(['visible', 'nearby', 'offscreen']),
   context: z.object({
     heading: z.string().optional(),

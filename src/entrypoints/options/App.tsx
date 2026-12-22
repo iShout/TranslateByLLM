@@ -18,6 +18,7 @@ interface Draft {
   model: string;
   baseUrl: string;
   targetLanguage: string;
+  autoTranslate: boolean;
 }
 
 function createDraft(snapshot: SettingsSnapshot): Draft {
@@ -29,6 +30,7 @@ function createDraft(snapshot: SettingsSnapshot): Draft {
     model: savedModel?.model ?? provider.models[0] ?? '',
     baseUrl: savedModel ? getModelBaseUrl(savedModel) : provider.baseUrl,
     targetLanguage: snapshot.settings.translation.targetLanguage,
+    autoTranslate: snapshot.settings.autoTranslate,
   };
 }
 
@@ -92,7 +94,7 @@ export default function App() {
     setFeedback(null);
   }
 
-  function updateDraft(field: 'model' | 'baseUrl' | 'targetLanguage', value: string) {
+  function updateDraft<K extends Exclude<keyof Draft, 'provider'>>(field: K, value: Draft[K]) {
     setDraft((current) => current && { ...current, [field]: value });
     setFeedback(null);
   }
@@ -144,6 +146,7 @@ export default function App() {
         settings: {
           ...snapshot.settings,
           model: model.data,
+          autoTranslate: draft.autoTranslate,
           translation: {
             ...snapshot.settings.translation,
             targetLanguage: draft.targetLanguage,
@@ -228,6 +231,19 @@ export default function App() {
               {TARGET_LANGUAGES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </div>
+
+          <fieldset className="field">
+            <legend>翻译行为</legend>
+            <label className="checkbox-label">
+              <input id="auto-translate" type="checkbox" checked={draft.autoTranslate}
+                aria-describedby="auto-translate-hint"
+                onChange={(event) => updateDraft('autoTranslate', event.target.checked)} />
+              在同一网站内自动继续翻译
+            </label>
+            <p className="hint" id="auto-translate-hint">
+              手动开始翻译后，仅在当前标签页内继续翻译同一网站的新页面。刷新页面、离开网站、停止翻译或恢复原文后，需重新手动启动。
+            </p>
+          </fieldset>
 
           <p className="hint">翻译时，网页文本会发送给你配置的模型服务。</p>
           <div className="actions">
